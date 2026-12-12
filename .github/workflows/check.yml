@@ -20,7 +20,7 @@ on:
         type: boolean
         default: true
       theme:
-        description: "day" to open every page in day mode
+        description: Set to day to open every page in day mode
         default: ""
 
 permissions:
