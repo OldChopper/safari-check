@@ -1,0 +1,74 @@
+name: Safari check
+
+# A page in real Apple WebKit: iOS Simulator Safari and macOS Safari on a GitHub macOS runner.
+# What to open is a secret, and the result is sealed before upload (seal.mjs): this repository is
+# public, so its logs and artifacts are too.
+#
+# Secrets: CHECK_PLAN = "<origin> <routes, comma separated>", SEAL_KEY = a passphrase.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner label
+        default: macos-15
+      ios:
+        description: Simulator devices, comma separated (empty for none)
+        default: "iPhone SE,Pro Max"
+      safari:
+        description: Also run macOS Safari
+        type: boolean
+        default: true
+      theme:
+        description: "day" to open every page in day mode
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Run and seal
+        env:
+          CHECK_PLAN: ${{ secrets.CHECK_PLAN }}
+          SEAL_KEY: ${{ secrets.SEAL_KEY }}
+          CHECK_IOS: ${{ inputs.ios }}
+          CHECK_THEME: ${{ inputs.theme }}
+          CHECK_SAFARI: ${{ inputs.safari }}
+        run: |
+          set -u
+          target="${CHECK_PLAN%% *}"
+          routes="${CHECK_PLAN#* }"
+          host="${target#*://}"; host="${host%%/*}"
+          echo "::add-mask::$target"
+          echo "::add-mask::$host"
+          safari=""; [ "$CHECK_SAFARI" = "true" ] && safari="--safari"
+          code=0
+          node run.mjs --target "$target" --ios "$CHECK_IOS" --routes "$routes" --theme "$CHECK_THEME" $safari --stills first --timeout 600 --out out > run.log 2>&1 || code=$?
+          tar czf result.tgz out run.log
+          node seal.mjs seal result.tgz result.sealed
+          rm -rf out run.log result.tgz
+          echo "run.mjs exited with $code; sealed result: $(wc -c < result.sealed) bytes"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result
+          path: result.sealed
+          retention-days: 3
+          if-no-files-found: warn

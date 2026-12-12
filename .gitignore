@@ -1,0 +1,6 @@
+out/
+run.log
+result.tgz
+result.sealed
+*.key
+node_modules/
